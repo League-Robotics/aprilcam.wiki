@@ -11,8 +11,4 @@
 - [Using the MCP Server](https://github.com/League-Robotics/aprilcam/wiki/mcp-server) — How an AI agent drives AprilCam over the Model Context Protocol — running the server, the golden path, the full tool catalog, and error behavior.
 - [Overview](https://github.com/League-Robotics/aprilcam/wiki/overview) — What AprilCam v2 is, how the daemon / MCP server / client library / viewer fit together, the install tiers, and where to start.
 - [Robot Direct API](https://github.com/League-Robotics/aprilcam/wiki/robot-direct-api) — The Python client library for robot control loops — discover and connect to the daemon, read tag positions at loop rate, subscribe to streams, and draw shared annotations.
-
-
 ---
-
-> 🔒 **Internal:** Machine names, IPs, credentials → [robot-garage.home](http://robot-garage.home/)
