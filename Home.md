@@ -12,3 +12,7 @@
 - [Overview](https://github.com/League-Robotics/aprilcam/wiki/overview) — What AprilCam v2 is, how the daemon / MCP server / client library / viewer fit together, the install tiers, and where to start.
 - [Robot Direct API](https://github.com/League-Robotics/aprilcam/wiki/robot-direct-api) — The Python client library for robot control loops — discover and connect to the daemon, read tag positions at loop rate, subscribe to streams, and draw shared annotations.
 
+
+---
+
+> 🔒 **Internal:** Machine names, IPs, credentials → [[http://robot-garage.home/|robot-garage.home]]
