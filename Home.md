@@ -15,4 +15,4 @@
 
 ---
 
-> 🔒 **Internal:** Machine names, IPs, credentials → [[http://robot-garage.home/|robot-garage.home]]
+> 🔒 **Internal:** Machine names, IPs, credentials → [robot-garage.home](http://robot-garage.home/)
