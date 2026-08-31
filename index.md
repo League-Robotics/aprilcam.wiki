@@ -1,10 +1,8 @@
----
-title: AprilCam v2 Docs
-blurb: Navigation map for the AprilCam v2 subsystem — daemon, MCP server, robot client library, and the wire protocol.
-order: 1
-updated: 2026-08-23
-tags: [index, navigation]
----
+# AprilCam v2 Docs
+
+> Navigation map for the AprilCam v2 subsystem — daemon, MCP server, robot client library, and the wire protocol.
+
+<!-- meta: {"order":1,"tags":["index","navigation"],"updated":"2026-08-23"} -->
 
 # AprilCam v2 Documentation
 

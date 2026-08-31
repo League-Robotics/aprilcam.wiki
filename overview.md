@@ -1,10 +1,8 @@
----
-title: Overview
-blurb: What AprilCam v2 is, how the daemon / MCP server / client library / viewer fit together, the install tiers, and where to start.
-order: 2
-updated: 2026-08-23
-tags: [overview, architecture, install]
----
+# Overview
+
+> What AprilCam v2 is, how the daemon / MCP server / client library / viewer fit together, the install tiers, and where to start.
+
+<!-- meta: {"order":2,"tags":["overview","architecture","install"],"updated":"2026-08-23"} -->
 
 # AprilCam
 

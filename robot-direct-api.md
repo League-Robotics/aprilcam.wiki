@@ -1,10 +1,8 @@
----
-title: Robot Direct API
-blurb: The Python client library for robot control loops — discover and connect to the daemon, read tag positions at loop rate, subscribe to streams, and draw shared annotations.
-order: 4
-updated: 2026-08-23
-tags: [api, grpc, robot, python, client]
----
+# Robot Direct API
+
+> The Python client library for robot control loops — discover and connect to the daemon, read tag positions at loop rate, subscribe to streams, and draw shared annotations.
+
+<!-- meta: {"order":4,"tags":["api","grpc","robot","python","client"],"updated":"2026-08-23"} -->
 
 # AprilCam Robot Direct API
 

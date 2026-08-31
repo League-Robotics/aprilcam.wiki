@@ -1,10 +1,8 @@
----
-title: Operating the Daemon
-blurb: Install, run, configure, and troubleshoot the AprilCam daemon — the single process that owns every camera and does all vision.
-order: 5
-updated: 2026-08-23
-tags: [daemon, cli, config, mdns, systemd, ops]
----
+# Operating the Daemon
+
+> Install, run, configure, and troubleshoot the AprilCam daemon — the single process that owns every camera and does all vision.
+
+<!-- meta: {"order":5,"tags":["daemon","cli","config","mdns","systemd","ops"],"updated":"2026-08-23"} -->
 
 # Operating the AprilCam Daemon
 

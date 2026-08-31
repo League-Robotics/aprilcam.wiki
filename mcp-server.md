@@ -1,10 +1,8 @@
----
-title: Using the MCP Server
-blurb: How an AI agent drives AprilCam over the Model Context Protocol — running the server, the golden path, the full tool catalog, and error behavior.
-order: 3
-updated: 2026-08-23
-tags: [mcp, agent, tools]
----
+# Using the MCP Server
+
+> How an AI agent drives AprilCam over the Model Context Protocol — running the server, the golden path, the full tool catalog, and error behavior.
+
+<!-- meta: {"order":3,"tags":["mcp","agent","tools"],"updated":"2026-08-23"} -->
 
 # Using the AprilCam MCP Server
 

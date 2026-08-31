@@ -1,10 +1,8 @@
----
-title: Daemon Wire Protocol
-blurb: The gRPC control service and length-prefixed protobuf stream sockets the aprilcam v2 daemon exposes — the wire-level contract beneath the Python client.
-order: 6
-updated: 2026-08-23
-tags: [daemon, grpc, protobuf, protocol, mdns]
----
+# Daemon Wire Protocol
+
+> The gRPC control service and length-prefixed protobuf stream sockets the aprilcam v2 daemon exposes — the wire-level contract beneath the Python client.
+
+<!-- meta: {"order":6,"tags":["daemon","grpc","protobuf","protocol","mdns"],"updated":"2026-08-23"} -->
 
 # AprilCam Daemon Wire Protocol
 

@@ -1,10 +1,8 @@
----
-title: Tag Detection Under Variable Lighting
-blurb: Why tags drop out under glare and low contrast, what the v2 pipeline does about it, and how to tune exposure for your ambient light.
-order: 7
-updated: 2026-08-23
-tags: [detection, lighting, exposure, opencv, tuning, ops]
----
+# Tag Detection Under Variable Lighting
+
+> Why tags drop out under glare and low contrast, what the v2 pipeline does about it, and how to tune exposure for your ambient light.
+
+<!-- meta: {"order":7,"tags":["detection","lighting","exposure","opencv","tuning","ops"],"updated":"2026-08-23"} -->
 
 # Tag Detection Under Variable Lighting
 
