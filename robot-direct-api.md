@@ -2,13 +2,13 @@
 
 > The Python client library for robot control loops — discover and connect to the daemon, read tag positions at loop rate, subscribe to streams, and draw shared annotations.
 
-<!-- meta: {"order":4,"tags":["api","grpc","robot","python","client"],"updated":"2026-08-23"} -->
+<!-- meta: {"order":4,"tags":["api","grpc","robot","python","client"],"updated":"2026-11-01"} -->
 
 # AprilCam Robot Direct API
 
 **This guide is for robot programs that need high-frequency access to
 tag positions.** If you are an AI agent working interactively, use the
-MCP tools instead ([mcp-server.md](mcp-server.md)). A control loop
+MCP tools instead ([mcp-server.md](https://github.com/League-Robotics/aprilcam/wiki/mcp-server)). A control loop
 running at 5–50 Hz uses the Python client library described here — it
 talks directly to the daemon over gRPC and stream sockets, bypassing
 the MCP layer entirely.
@@ -18,8 +18,8 @@ The client library
 is **the only sanctioned way to talk to a daemon** — the CLI, the MCP
 server, and robot programs all sit on it — and it contains **no
 OpenCV**: the daemon is the sole vision authority. The wire-level
-contract underneath is [daemon-interface.md](daemon-interface.md);
-running the daemon itself is [daemon.md](daemon.md).
+contract underneath is [daemon-interface.md](https://github.com/League-Robotics/aprilcam/wiki/daemon-interface);
+running the daemon itself is [daemon.md](https://github.com/League-Robotics/aprilcam/wiki/daemon).
 
 Two conventions are load-bearing everywhere below (from
 [`src/aprilcam/types.py`](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/types.py)):
@@ -70,9 +70,11 @@ daemon = discovery.connect("192.168.1.20:5280") # remote: explicit port
 
 `connect(host)` is a **direct connect** — no discovery probe first. An
 explicit `host` argument beats the `APRILCAM_DAEMON_HOST` environment
-variable, which beats the local default (the daemon's unix socket). It
-never spawns a daemon; if nothing answers within the connect timeout it
-raises `aprilcam.errors.ConnectionFailed`.
+variable, which beats the local default (the daemon's unix socket). A
+hostname is resolved IPv4-first, so a host that also has IPv6 link-local
+addresses does not stall the connect. It never spawns a daemon; if nothing
+answers within the connect timeout it raises
+`aprilcam.errors.ConnectionFailed`.
 
 `find_all()` is the network view — the local daemon (probed via its
 lock file and socket, no network needed) plus every daemon advertising
@@ -86,7 +88,11 @@ for info in discovery.find_all():        # tuple[DaemonInfo, ...]
 ```
 
 Finding nothing is an **empty tuple, not an error**; discovery
-*failing* (multicast blocked) raises `DiscoveryFailed` instead. A
+*failing* (multicast blocked) raises `DiscoveryFailed` instead. If UDP 5353
+is held by another process on some interface of your machine (common on
+macOS: Chrome's Cast discovery, DYMO's web service, VPN or VM bridges), the
+browse falls back to a unicast browse plus a default-interface browse and
+merges the results, instead of failing. A
 remote `DaemonInfo.host` embeds its port as `"ip:port"` and can be
 passed straight to `connect()`. If something answers but speaks the old
 v1 protocol, calls raise `DaemonVersionMismatch` — "something answered,
@@ -116,8 +122,9 @@ else:
 # Every currently detected tag, no count or limit:
 frame = daemon.get_tags(CAM)                 # -> TagFrame
 
-# Recent full-rate history from the daemon's ring buffer (~10 s),
-# optionally filtered to one tag:
+# Recent history from the daemon's ring buffer (last 300 detection bursts:
+# ~10 s while a tag stream is running, otherwise only as often as something
+# polls -- use each frame's timestamp), optionally filtered to one tag:
 history = daemon.get_tag_history(CAM, frames=60)   # -> tuple[TagFrame, ...]
 ```
 
@@ -136,19 +143,22 @@ All returned values are frozen dataclasses from
 | `heading_rad` | `float \| None` | motion direction from velocity |
 | `world_velocity`, `speed` | optional | velocity components and magnitude, cm/s |
 | `pixel` | `PixelPoint \| None` | diagnostic pixel position |
+| `image_yaw_deg` | `float \| None` | diagnostic pixel-space orientation, set even when uncalibrated: 0 = front edge toward the top of the raw image, clockwise-positive on screen (opposite sense to `yaw_rad`) |
 | `world_corners`, `pixel_corners` | 4-tuples | observed tag outline, for drawing |
 | `timestamp` | `float` | capture time |
 
-A `TagFrame` bundles `tags`, `timestamp`, `frame_index`, and
+A `TagFrame` bundles `tags`, `timestamp`, `frame_index`,
 `calibration_stale` — the in-band flag that positions have become
-suspect. **Mount corrections are already applied**: with a registered
+suspect — and `camera_absent`, true on a stream heartbeat sent while the
+camera is unplugged (the frame is empty because there is no signal, not
+because no tags are on the field). **Mount corrections are already applied**: with a registered
 mount (next section), `world` and `yaw_rad` report the *robot*, not the
 tag. `world_corners`/`pixel_corners` stay uncorrected — they outline
 the tag as physically seen, for drawing.
 
 ---
 
-## Tag Mounted on a Robot? Register Its Mount — Every Session
+## Tag Mounted on a Robot? Register Its Mount
 
 ```python
 from aprilcam.types import MountParameters, TagFamily, TagId
@@ -169,11 +179,14 @@ daemon.list_tag_parameters()   # dict[TagId, MountRegistration]
 daemon.unregister_tag(TagId(TagFamily.APRILTAG, 7))
 ```
 
-Registrations are **runtime-only** — in memory, gone on daemon restart.
-Register at the start of *every* session, or after a restart you
-silently read the raw tag's position instead of your robot's. The
-parallax correction (`mount_z`) additionally needs the observing
-camera's own solved position (`aprilcam camera locate`); until then
+Registrations **persist**: the daemon writes them to
+`state_dir/mounts/registry.json` and reloads them after a restart.
+`register_tag` is an upsert, so calling it at startup is harmless and
+guarantees the values you expect; a tag moved to a different robot needs
+`unregister_tag` (or a new `register_tag`), not a restart. The parallax
+correction (`mount_z`) additionally needs the observing camera's own
+position — from a fresh pose calibration (`aprilcam camera calibrate` with
+a measured lens and sized markers) or `aprilcam camera locate`; until then
 `register_tag` returns a warning and `list_tag_parameters` reports
 `mount_z_applied=False`. Shell equivalent:
 `aprilcam tags mount register apriltag 7 --x 12 --z 18 --size 8`.
@@ -192,6 +205,8 @@ daemon, chosen automatically.
 stream = daemon.stream_tags(CAM)
 try:
     for frame in stream:          # frame is aprilcam.types.TagFrame
+        if frame.camera_absent:
+            continue              # camera unplugged: no signal, not "no tags"
         if frame.calibration_stale:
             ...                   # told in-band, not silently wrong
         for record in frame.tags:
@@ -210,6 +225,16 @@ finally:
   daemon idles that product — holding a stream open costs it real work.
   A clean daemon-side close simply ends iteration; genuine socket
   errors propagate.
+* **A failed subscribe raises a typed error from iteration** —
+  `NotCalibrated` (deskewed stream on an uncalibrated camera),
+  `UnknownCamera`, or `CameraNotPresent` — instead of a silent end of
+  stream.
+* **Unplugging a camera does not end the stream.** While the camera is
+  absent, a tag stream yields empty `TagFrame`s with `camera_absent=True`
+  about once a second, and an image stream yields NO SIGNAL cards with
+  `placeholder=True`. When the camera is plugged back in the **same
+  stream** delivers real frames again; there is nothing to reconnect.
+  Treat a `camera_absent` frame as "no data", not "no tags".
 * Iterate with `for frame in stream:`. A throwaway
   `next(iter(stream))` closes the socket after one frame — keep the
   iterator (`it = iter(stream)`) if you call `next()` manually.
@@ -224,7 +249,7 @@ callers; polling faster than the camera's frame rate gains nothing.
 Annotations are **world-coordinate drawings held by the daemon**,
 visible to every client watching the same playfield (viewers, agents,
 other robots): playfield-addressed, keyed `(layer, id)`,
-last-write-wins, and — like mount registrations — **runtime-only**,
+last-write-wins, and — unlike mount registrations — **runtime-only**,
 gone on daemon restart and re-drawn by clients on reconnect.
 
 ```python
@@ -260,11 +285,13 @@ CAM, PF = "arducam-ov9782-usb-camera", "main-playfield"
 ROBOT = TagId(TagFamily.APRILTAG, 7)
 
 daemon = Discovery().connect()
-daemon.register_tag(ROBOT, MountParameters(mount_z=18.0, size_cm=8.0))  # every session
+daemon.register_tag(ROBOT, MountParameters(mount_z=18.0, size_cm=8.0))  # upsert; persists
 
 stream = daemon.stream_tags(CAM)
 try:
     for frame in stream:
+        if frame.camera_absent:
+            continue  # camera unplugged; the stream resumes on its own
         record = next((r for r in frame.tags if r.tag == ROBOT), None)
         if record is None or record.world is None:
             continue
@@ -292,7 +319,14 @@ frame.data                                     # encoded image bytes
 frame.px_per_cm, frame.world_extent            # deskewed frames only
 frame.tags                                     # embedded TagFrame (detection running)
 frame.annotations                              # embedded AnnotationSet (deskewed only)
+frame.placeholder                              # True: NO SIGNAL card, camera absent
 ```
+
+**Check `frame.placeholder`.** While a camera is unplugged, `get_frame`
+(raw or deskewed) and image streams return the daemon's NO SIGNAL test card
+instead of raising: `placeholder=True`, no embedded `tags`, sized like a
+real frame. Never feed a placeholder to vision code as if it were the
+field.
 
 A deskewed frame spans exactly the field rectangle — `px_per_cm` plus
 that anchor is the whole world→pixel conversion. A deskewed request on
@@ -313,6 +347,35 @@ png = Renderer().render(frame, layers=("strategy",))   # layers=None draws all
 
 `extra=` accepts local `Annotation`s to draw without sending them to
 the daemon — ad-hoc debug overlays.
+
+---
+
+## Camera State, Hotplug, and Closing a Camera
+
+`daemon.list_cameras()` returns `CameraState`s (`present`, `usable`,
+`closed`, `playfield`, `calibrated`, `calibration_stale`,
+`calibration_method`, `calibration_confidence`, `frame_dark`,
+`flatfield_present`, `lens_model`, `lens_pending`, `number`, …). The daemon
+notices an unplug or replug within about half a second and reopens a
+returning camera with its full stored config — no restart, no probe.
+
+```python
+for cam in daemon.list_cameras():
+    print(cam.number, cam.name,
+          "closed" if cam.closed else ("present" if cam.present else "absent"))
+
+daemon.close_camera(CAM)              # release the device; raises CameraInUse if busy
+daemon.close_camera(CAM, force=True)  # close even with streams open
+```
+
+- `get_tags`/`get_tag` on an absent camera raise `CameraNotPresent`;
+  `get_frame` and streams return placeholders instead (above).
+- `closed=True` means the daemon released the device while the camera is
+  still plugged in — after `close_camera`, or automatically after
+  `APRILCAM_IDLE_CLOSE_S` seconds (default 60) with no stream, read, or
+  intrinsics session. The next request reopens it transparently.
+- A forced close sticks: open streams keep their subscription but get
+  placeholders until some new request reopens the camera.
 
 ---
 
@@ -346,7 +409,7 @@ RPC.
 Every call raises a typed exception from
 [`src/aprilcam/errors.py`](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/errors.py)
 — reconstructed from the wire, never a bare string to parse:
-`UnknownCamera`, `UnknownPlayfield`, `CameraNotPresent`,
+`UnknownCamera`, `UnknownPlayfield`, `CameraNotPresent`, `CameraInUse`,
 `NotCalibrated`, `UnsupportedSetting`, `AlreadyRunning`,
 `ConnectionFailed`, `DiscoveryFailed`, and friends. Catch the base
 `aprilcam.errors.AprilCamError` when your loop only needs "did that
@@ -361,6 +424,6 @@ daemon running**: `Guides().get("robot")` (from
 `aprilcam.client.guides`) returns the condensed in-package version of
 this page, and `Guides().available()` lists `("agent", "robot")` — the
 `agent` guide covers the MCP workflow
-([mcp-server.md](mcp-server.md)). `daemon.get_guide("robot")` serves
+([mcp-server.md](https://github.com/League-Robotics/aprilcam/wiki/mcp-server)). `daemon.get_guide("robot")` serves
 byte-identical text over the wire; `aprilcam guide` prints it from a
 shell.

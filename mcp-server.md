@@ -2,35 +2,36 @@
 
 > How an AI agent drives AprilCam over the Model Context Protocol — running the server, the golden path, the full tool catalog, and error behavior.
 
-<!-- meta: {"order":3,"tags":["mcp","agent","tools"],"updated":"2026-08-23"} -->
+<!-- meta: {"order":3,"tags":["mcp","agent","tools"],"updated":"2026-11-01"} -->
 
 # Using the AprilCam MCP Server
 
 The MCP server (`aprilcam mcp`) exposes AprilCam to AI agents over the
 **Model Context Protocol**: enumerate cameras, read tag positions in world
 coordinates, fetch raw or deskewed frames, push camera and playfield
-configuration, trigger calibration, register robot tag mounts, and draw
-annotations on the shared field view — all through tools, addressing
+configuration, run lens and field calibration, register robot tag mounts,
+and draw annotations on the shared field view — all through tools, addressing
 cameras and playfields by **name**, never by device or file path.
 
 The server is a **thin client over gRPC**. All vision (AprilTag/ArUco
 detection, homography, deskew, calibration) runs inside the
-[daemon](daemon.md); the MCP server forwards queries and results and does
+[daemon](https://github.com/League-Robotics/aprilcam/wiki/daemon); the MCP server forwards queries and results and does
 no pixel processing — **OpenCV is never imported** in its environment, so
 the base `pipx install aprilcam` is enough (see
-[install tiers](overview.md#install-tiers)). The wire contract underneath
-is [daemon-interface.md](daemon-interface.md).
+[install tiers](https://github.com/League-Robotics/aprilcam/wiki/overview#install-tiers)). The wire contract underneath
+is [daemon-interface.md](https://github.com/League-Robotics/aprilcam/wiki/daemon-interface).
 
 ## Running it
 
 The server speaks stdio. Register it with your MCP client (e.g. a
-`.mcp.json`); add `-d`/`--daemon HOST` to pin it to a daemon on another
-host:
+`.mcp.json`). To pin it to a daemon on another host, put `-d`/`--daemon
+HOST` **before** `mcp` — it is a root option of the `aprilcam` command, and
+`aprilcam mcp -d HOST` is rejected:
 
 ```json
 {
   "mcpServers": {
-    "aprilcam": { "command": "aprilcam", "args": ["mcp", "-d", "vidar.local"] }
+    "aprilcam": { "command": "aprilcam", "args": ["-d", "vidar.local", "mcp"] }
   }
 }
 ```
@@ -50,12 +51,12 @@ fails — so a daemon restart mid-session costs exactly one failed tool call:
 that call returns a connection error, the next one reconnects and succeeds,
 and the server itself stays up throughout. If no daemon is reachable at
 all, start one on the camera host (`aprilcam daemon start`) — see
-[Operating the Daemon](daemon.md#run).
+[Operating the Daemon](https://github.com/League-Robotics/aprilcam/wiki/daemon#run).
 
-> The daemon owns **all** state — calibrations, playfield definitions,
-> annotations, mount registrations. The MCP server keeps nothing beyond
-> its connection cache; two agents pointed at the same daemon see the
-> same field.
+> The daemon owns **all** state — calibrations, lens models, playfield
+> definitions, annotations, mount registrations. The MCP server keeps
+> nothing beyond its connection cache; two agents pointed at the same
+> daemon see the same field.
 
 ## The golden path
 
@@ -87,10 +88,19 @@ and is always safe to call first, even before any daemon exists.
   coordinates: when a record's `calibrated` flag is `false`, `world` is
   **always `null`** (never a fabricated `(0, 0)`) and `pixel` is the only
   position.
-- **Per-session state** — mount registrations and annotations live only in
-  the daemon's memory and **do not survive a daemon restart**. Re-register
-  mounts and re-draw annotations at the start of every session that needs
-  them; `list_tag_parameters` and `list_annotations` show what is held.
+- **What survives a restart** — mount registrations **persist** (the daemon
+  writes them to `state_dir/mounts/registry.json` and reloads them); remove
+  one only with `unregister_tag`. Annotations live only in the daemon's
+  memory and **do not survive a restart** — re-draw them at the start of
+  every session that needs them. `list_tag_parameters` and
+  `list_annotations` show what is held. Camera configs pushed with
+  `set_camera_config` are also memory-only.
+- **Unplugged cameras** — while a camera is absent, `get_frame` returns a
+  NO SIGNAL test card, not an error (see [Image return format](#image-return-format)).
+  Never describe that card as what the camera sees. `get_tags`/`get_tag` on
+  an absent camera fail with a `CameraNotPresent` error. `list_cameras`
+  shows `present: false`; a camera the daemon released while still plugged
+  in shows `closed: true` and reopens by itself on the next call.
 
 ## Tool catalog
 
@@ -108,12 +118,12 @@ brevity.
 
 | Tool | Purpose |
 |------|---------|
-| `list_cameras()` | Every camera the daemon knows: `name`, `present`, `usable`, `playfield` link, `calibrated`, `calibration_stale`, stable persistent `number`. Absent-but-configured cameras are listed and flagged, not omitted. |
-| `probe_cameras()` | Force a deep re-interrogation of every camera backend; the report names any backend it had to skip, with a reason. |
-| `get_frame(camera, deskewed?, encoding?, format?)` | One frame — raw, or the deskewed top-down view when `deskewed` is true (requires calibration; no silent raw fallback). `encoding` is `"jpeg"` (default) or `"png"`; `format` below. |
-| `get_tags(camera)` | Every tag currently detected: `world` position (when calibrated), `pixel`, `yaw_rad`, `heading_rad`, `world_velocity`, `speed`, corner quads. An empty field is an empty frame, not an error. |
+| `list_cameras()` | Every camera the daemon knows: `name`, `present`, `usable`, `closed`, `playfield` link, `calibrated`, `calibration_stale`, `calibration_method`/`calibration_confidence`, `flatfield_present`/`flatfield_stale`, `lens_model`/`lens_pending`, stable persistent `number`. Absent-but-configured cameras are listed and flagged, not omitted. |
+| `probe_cameras()` | Force a deep re-interrogation of every camera backend; the report names any camera it skipped, with a reason. A camera with a live stream or read is never reopened (reported from its held state); an idle held camera is tested through the daemon's own handle. |
+| `get_frame(camera, deskewed?, encoding?, format?)` | One frame — raw, or the deskewed top-down view when `deskewed` is true (requires calibration; no silent raw fallback). `encoding` is `"jpeg"` (default) or `"png"`; `format` below. On an absent camera: the NO SIGNAL card, flagged as a placeholder. |
+| `get_tags(camera)` | Every tag currently detected: `world` position (when calibrated), `pixel`, `yaw_rad`, `heading_rad`, `world_velocity`, `speed`, corner quads, and `image_yaw_deg` (a diagnostic pixel-space orientation, clockwise-positive on screen, present even when uncalibrated). An empty field is an empty frame, not an error. Frames also carry `camera_absent`; an absent camera fails with `CameraNotPresent`. |
 | `get_tag(camera, family, number)` | One tag by identity; `null` when not currently detected — never a fabricated position. |
-| `get_tag_history(camera, family?, number?, frames?)` | Recent per-frame history from the daemon's ring buffer (roughly the last 10 s), for computing or verifying trajectories. Give `family` and `number` together to filter to one tag, or neither for all; absences stay explicit as gaps. |
+| `get_tag_history(camera, family?, number?, frames?)` | Recent per-frame history from the daemon's ring buffer (the last 300 detection bursts — about 10 s only while a tag stream is driving detection; otherwise bursts happen only when something polls, so frames can be far apart: use each frame's `timestamp`), for computing or verifying trajectories. Give `family` and `number` together to filter to one tag, or neither for all; absences stay explicit as gaps. |
 | `where(playfield, query)` | Where a **surveyed** feature is, by fuzzy name/colour/kind/cardinal match against the playfield definition (e.g. `"the orange dot"`). Answered from the definition, not vision — no calibration or camera needed, but never a live observation. Ambiguity returns every match; no match, an empty list. |
 
 ### Configuration & calibration
@@ -123,31 +133,48 @@ brevity.
 | `get_camera_config(camera)` | The live camera config document — what was last pushed or installed, never a hardware readback. |
 | `set_camera_config(document)` | Push a whole camera config as a JSON object (never a file path), targeted by its own `"name"` field. Validated client-side before any RPC; a rejected push leaves the previous config untouched. |
 | `reset_camera_config(camera)` | Discard any live override and re-apply the stored on-disk config — how an experiment ends without a daemon restart. |
+| `close_camera(camera, force?)` | Release the camera's device so another program can use it, without restarting the daemon. It stays listed (`closed: true`) and reopens with its stored config on the next call. Refused (`CameraInUse`) while a stream or read is active unless `force`; after a forced close, existing stream subscribers get the NO SIGNAL card until a new request reopens it. The daemon also closes cameras that have been unused for 60 s (by default) on its own. |
 | `get_playfield(name)` | The whole playfield definition, in the same round-trippable shape `set_playfield` accepts. |
 | `set_playfield(document)` | Push a whole playfield definition as a JSON object, targeted by its own `"name"`. Rejected whole if malformed, with the problem named. |
 | `list_playfields()` | Every playfield definition the daemon holds. |
-| `calibrate(camera, estimate_intrinsics?)` | Calibrate against the camera's linked playfield. No partial success: either every required ArUco id matched and a homography solved, or the result names `missing_ids` (or a degenerate-geometry `reason`) and any prior-good calibration is untouched. `estimate_intrinsics` also fits the lens model. |
-| `get_calibration(camera)` | The current calibration (`stale`, `calibrated_at`, `playfield`), or `null` if never calibrated. A stale calibration is returned, not hidden. |
+| `calibrate(camera)` | Field calibration against the camera's linked playfield. No partial success: either every required ArUco id matched and the mapping solved, or the result names `missing_ids` (or a degenerate-geometry `reason`) and any prior-good calibration is untouched. With a measured lens model and marker sizes it solves the camera's pose from every marker's corners (`method: "pose"`), else it fits marker centres (`"centre-point"`, `method_reason` says why). Treat `confidence` `"reduced"` or `"low"` as a prompt to add or uncover markers. Also reports `lens_model_source`, reprojection error in px and cm, `scale_agreement`, camera height/nadir/tilt, and the worst leave-one-out marker. |
+| `get_calibration(camera)` | The current calibration (`stale`, `calibrated_at`, `playfield`, lens and pose provenance), or `null` if never calibrated. A stale calibration is returned, not hidden. |
+| `capture_flatfield(camera, exposure?, frames?, force?, dry_run?)` | Build a flat-field gain map that evens out uneven lighting for this camera. Have someone lay a plain white sheet over the whole field first; a low `exposure` override is usually needed (it applies to the capture only). A quality-gate refusal comes back as `succeeded: false` with a `reason`, not an error; `force` keeps a map anyway, `dry_run` writes nothing. Reports `spread_before`/`spread_after`. |
+| `get_flatfield(camera)` / `clear_flatfield(camera)` | Inspect (`null` if none) or delete the camera's gain map. |
+
+### Lens calibration (intrinsics)
+
+A ChArUco-board session that measures a camera's lens. A human holds a
+printed board in front of the camera; the agent drives the session and
+relays guidance.
+
+| Tool | Purpose |
+|------|---------|
+| `start_intrinsics(camera, board?)` | Start a session. `board` is `COLSxROWS:SQUARE_MM:MARKER_MM:DICT` (default from `APRILCAM_CHARUCO_BOARD`, else `5x7:37:28:DICT_5X5_100`). Fails if a session is already active on that camera. |
+| `get_intrinsics_status(camera)` | Poll about once a second. Relay `next_hint` to the person holding the board; `banner` is `show_board`, `keep_going`, or `good_enough`. A session nobody polls for 120 s aborts itself. |
+| `finish_intrinsics(camera, install?, force?)` | Solve and end. `install=true` installs the lens live (no restart) — only when the banner is `good_enough`; a not-good solve returns `installed: false` with a `reason`. Use `force` only with explicit human approval. Run `calibrate` afterwards to apply the new lens (`lens_pending` until then). |
+| `abort_intrinsics(camera)` | Discard the session. Always call it when giving up. |
 
 ### Mobile tags (robot mounts)
 
 | Tool | Purpose |
 |------|---------|
-| `register_tag(family, number, mount_x?, mount_y?, mount_z?, mount_yaw_rad?, size_cm?)` | Describe how a tag is mounted on its robot so queries report **the robot's** pose, not the tag's. Offsets are in the robot's own frame (`+x` forward, `+y` left), in cm. Upserts by tag; in-memory only. Returns a warning string when a nonzero `mount_z` cannot currently apply (below). |
+| `register_tag(family, number, mount_x?, mount_y?, mount_z?, mount_yaw_rad?, size_cm?)` | Describe how a tag is mounted on its robot so queries report **the robot's** pose, not the tag's. Offsets are in the robot's own frame (`+x` forward, `+y` left), in cm. Upserts by tag. **Persists across daemon restarts** (`state_dir/mounts/registry.json`). Returns a warning string when a nonzero `mount_z` cannot currently apply (below). |
 | `unregister_tag(family, number)` | Forget a mount; the tag reports as itself again. Unregistering an unknown tag is a no-op, not an error. |
 | `list_tag_parameters()` | Every registered mount, each with a `mount_z_applied` flag telling you whether the height correction is actually in effect. |
 
 A nonzero `mount_z` (tag height, driving parallax correction) needs the
-observing camera to have been **located**, not merely calibrated — and
-locating (`aprilcam camera locate`) is a hands-on operator task with no
-MCP tool, by design. On a calibrated-but-unlocated camera the registration
+observing camera's position: either a fresh **pose** calibration (which
+solves it) or an operator-run `aprilcam camera locate` (a hands-on task with
+no MCP tool, by design). On a camera with neither, the registration
 succeeds but the height correction is silently inert: check the returned
-warning or `mount_z_applied`, and ask your operator to locate the camera.
+warning or `mount_z_applied`, and ask your operator to recalibrate or locate
+the camera.
 
 ### Annotations (drawing)
 
 Shared drawings on a playfield, visible to every client (viewers, other
-agents, robots via the [direct API](robot-direct-api.md)). All coordinates
+agents, robots via the [direct API](https://github.com/League-Robotics/aprilcam/wiki/robot-direct-api)). All coordinates
 are world-cm; the daemon stores shapes, renderers draw them. Every `draw_*`
 tool upserts by `(layer, id)` — last write wins — and takes optional
 `color`, `line_width`, and `ttl_seconds` (omitted means no expiry). An
@@ -176,6 +203,13 @@ Files accumulate for the life of the server process (no automatic
 cleanup), and the bytes pass through from the daemon unmodified — the MCP
 server never decodes or re-encodes the image.
 
+**Placeholder frames.** The image content block's `_meta` always carries
+`{"placeholder": <bool>}`. When the camera is unplugged the daemon serves a
+NO SIGNAL test card; then `placeholder` is `true` and a second text block
+follows the image (`placeholder: true -- camera '...' has NO SIGNAL
+(unplugged or absent); this is a test card, not a camera frame`). A real
+frame is a single block. Check the flag before reasoning about the image.
+
 ## Error behavior
 
 A failed call comes back as a normal MCP tool-level error (`isError: true`)
@@ -200,7 +234,7 @@ get_guide()                    # conventions and tool map; no daemon needed
 list_cameras()                 # -> "field-cam": present, usable, calibrated
 
 register_tag(family="apriltag", number=7, mount_x=3.5)
-                               # our robot's tag; re-register every session
+                               # our robot's tag; persists until unregister_tag
 get_tag(camera="field-cam", family="apriltag", number=7)
    # -> { world: { x: -42.1, y: 17.3 }, yaw_rad: 1.58, speed: 0.0, ... }
 
@@ -219,7 +253,7 @@ get_frame(camera="field-cam", deskewed=true)
 
 MCP is for reasoning and orchestration, not for a control loop. A robot
 program that needs tag poses at 5–50 Hz should use the
-[Robot Direct API](robot-direct-api.md) — the Python client library that
+[Robot Direct API](https://github.com/League-Robotics/aprilcam/wiki/robot-direct-api) — the Python client library that
 talks to the daemon directly over gRPC (`get_guide(name="robot")` covers
 it). Both paths hit the same daemon and see the same field, world frame,
 and annotations.
@@ -230,7 +264,9 @@ The server lives in
 [`src/aprilcam/mcp/server.py`](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/mcp/server.py),
 with the tool groups under
 [`src/aprilcam/mcp/tools/`](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/mcp/tools/)
-(`perception.py`, `configuration.py`, `mobile_tags.py`, `annotations.py`)
+(`perception.py`, `configuration.py`, `intrinsics.py`, `mobile_tags.py`,
+`annotations.py`)
 and the CLI entry point in
 [`src/aprilcam/cli/mcp.py`](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/cli/mcp.py).
-Every tool description above comes from the registered tool's docstring.
+Every tool description above is drawn from the registered tool's docstring
+and the daemon behavior behind it.

@@ -2,7 +2,7 @@
 
 > Why tags drop out under glare and low contrast, what the v2 pipeline does about it, and how to tune exposure for your ambient light.
 
-<!-- meta: {"order":7,"tags":["detection","lighting","exposure","opencv","tuning","ops"],"updated":"2026-08-23"} -->
+<!-- meta: {"order":7,"tags":["detection","lighting","exposure","opencv","tuning","ops"],"updated":"2026-11-01"} -->
 
 # Tag Detection Under Variable Lighting
 
@@ -28,7 +28,7 @@ absolute brightness. Lighting breaks it three ways:
 
 ## The v2 detection pipeline
 
-All vision runs in the daemon (see [daemon.md](daemon.md)); every
+All vision runs in the daemon (see [daemon.md](https://github.com/League-Robotics/aprilcam/wiki/daemon)); every
 `get_tags` burst runs one frame through
 [vision/pipeline.py](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/vision/pipeline.py)
 and then
@@ -65,8 +65,9 @@ lighting/exposure jitter.
 ### Detector configuration
 
 `TagDetector` runs exactly two families — AprilTag **36h11** and ArUco
-**4×4 (DICT_4X4_50)** — always both, with inverted-marker detection
-unconditionally on. The tuning that matters most for uneven lighting is
+**4×4 (DICT_4X4_50)** — always both, with inverted-marker detection on
+(field calibration turns it off, because it pulled corners inward and
+biased the pose). The tuning that matters most for uneven lighting is
 the widened adaptive-threshold sweep, an earned constant from real
 playfield captures (v1's finding, carried into v2):
 
@@ -86,6 +87,14 @@ them).
 [vision/aruco_compat.py](https://github.com/League-Robotics/aprilcam/blob/master/src/aprilcam/vision/aruco_compat.py)
 shims the OpenCV 4.6 vs 4.7+ ArUco API so the same detector runs on a
 stock Raspberry Pi / Ubuntu OpenCV.
+
+One camera has its own detector tuning:
+`arducam-ov9281-usb-camera` loosens the three AprilTag quad constants
+(`april_min_wb_diff=1.0`, `april_min_cluster_pixels=3`,
+`april_max_line_fit_mse=40`) after it missed AprilTag 1 on some polls;
+in daylight sweeps that raised AprilTag 1 recall from 92% to 100% with no
+ArUco cost. Every other camera uses the defaults
+(`_DETECTOR_CONFIG_OVERRIDES` in `daemon/detection.py`).
 
 ### After detection: filtering lighting noise temporally
 
@@ -118,21 +127,30 @@ Operationally relevant behaviour, all verified live:
 
 - On macOS, controls go through a `uvc-util` control backend —
   `cv2.VideoCapture.set()` silently fails for every one of these keys
-  on the project's real cameras.
+  on the project's real cameras. On Linux they go through V4L2, which
+  **rejects a manual `exposure` while the camera is in auto exposure** — a
+  freshly plugged OV9782 starts in auto, so its config must set
+  `auto_exposure: 1` along with `exposure` or the daemon refuses to open
+  it (see [Linux Camera Host](https://github.com/League-Robotics/aprilcam/wiki/linux-camera-host)).
 - Gate ordering is handled for you: `auto_exposure` goes manual before
   `exposure` is pushed, `auto_white_balance` off before
   `white_balance_temperature`.
 - After a fresh open, 5 frames are drained before the first control
   push (AVFoundation settles asynchronously; pushing earlier loses the
   write ~60% of the time).
+- Every open and reopen (including after a replug) re-applies the whole
+  stored config, frame size first.
 - **`aprilcam camera config <file>` pushes are live-only, never
   persisted.** A daemon restart reverts to the on-disk file. Persist a
-  winner by editing `~/.config/aprilcam/cameras/<slug>/config.json`,
-  then `aprilcam camera config --reset <n>` re-applies it live.
-- UVC controls are shared mutable state — other processes can stomp
-  them, and the daemon never re-asserts values it believes are applied.
-  If the image goes dark while tags still detect, compare
-  `aprilcam camera config <n> --dump` against `uvc-util -g` readbacks,
+  winner by editing `config_dir/cameras/<slug>/config.json`
+  (`~/.config/aprilcam/...` or `/etc/aprilcam/...`), then
+  `aprilcam camera config --reset <n>` re-applies it live.
+- UVC controls are shared mutable state — other processes, or the
+  camera's own power-on defaults, can change them. The daemon's control
+  watchdog reads them back every 15 s and re-asserts any that drifted from
+  the config. If the image is still dark while tags detect, the config
+  itself is wrong for the current light: compare
+  `aprilcam camera config <n> --dump` with the hardware readback, re-tune,
   then `camera config --reset <n>`.
 - Config gotcha: `auto_white_balance` must be a number (`0`), not a
   JSON boolean.
@@ -143,6 +161,10 @@ Operationally relevant behaviour, all verified live:
 |---|---|---|---|
 | camera 3 (`arducam-ov9782-usb-camera`, color) | OV9782 | `exposure: 6, gain: 2, auto_exposure: 1, auto_white_balance: 0, white_balance_temperature: 4600` | same |
 | camera 5 (`arducam-ov9281-usb-camera`, mono) | OV9281 | `exposure: 20` (20–30 all detect; ≥ 75 saturates, 0 AprilTags; 10 drops ArUco) | `exposure: ~300` |
+
+On the Linux daemon host (V4L2), the repo's OV9782 config uses
+`exposure: 60` (6 ms) with the same gain and white balance, for the garage
+lighting.
 
 These are per-sensor and per-ambient — **there is no one right value**,
 and the values do not cross-apply between cameras. The nighttime-tuned
@@ -158,6 +180,34 @@ confirmation gate. Persist the winner to the on-disk config and
 `camera config --reset`. Full detail in
 [docs/knowledge/dark-camera-image-uvc-drift-reset.md](https://github.com/League-Robotics/aprilcam/blob/master/docs/knowledge/dark-camera-image-uvc-drift-reset.md).
 
+## Uneven light across the field: flat-field gain map
+
+When one corner of the field gets much less light than the centre, or a
+camera has a colour cast, a single exposure cannot suit the whole frame —
+and colour thresholds misjudge objects by where they sit. The daemon can
+apply a per-camera **flat-field gain map**: a per-pixel, per-channel
+multiplier (uneven light is multiplicative) built from a frame of a plain
+white sheet laid over the whole field. Once installed, every frame the
+camera returns — detection, `get_frame`, streams, calibration — is
+corrected.
+
+```bash
+aprilcam camera flatfield 3                    # capture at the camera's configured exposure
+aprilcam camera flatfield 3 --exposure N       # temporary exposure for the capture burst only
+aprilcam camera flatfield 3 --dry-run          # report the spread, write nothing
+aprilcam camera flatfield 3 --clear            # remove the map
+```
+
+The result reports the brightness spread before and after; a capture that
+fails a quality check is refused (use `--force` to keep it anyway). The map
+lives in `state_dir/cameras/<slug>/flatfield.npy`, survives restarts, and is
+marked stale (but still applied) after a self-heal reopen or a
+resolution-changing config push — the same events that mark a calibration
+stale. A map whose size does not match the frame is skipped —
+on Linux that usually means the camera opened at 640x480. MCP:
+`capture_flatfield`, `get_flatfield`, `clear_flatfield`. Details:
+[`docs/knowledge/flat-field-gain-map.md`](https://github.com/League-Robotics/aprilcam/blob/master/docs/knowledge/flat-field-gain-map.md).
+
 ## Lighting the field (physical fixes beat software)
 
 Unchanged truths from v1's testing, still the highest-leverage moves:
@@ -171,6 +221,6 @@ Unchanged truths from v1's testing, still the highest-leverage moves:
 4. **Placement** — tags near a reflective field edge suffer edge glare;
    a few cm inward helps.
 
-See [overview.md](overview.md) for where detection fits in the overall
-system, and [daemon.md](daemon.md) for running and configuring the
+See [overview.md](https://github.com/League-Robotics/aprilcam/wiki/overview) for where detection fits in the overall
+system, and [daemon.md](https://github.com/League-Robotics/aprilcam/wiki/daemon) for running and configuring the
 daemon that does all of this.
