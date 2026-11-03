@@ -2,7 +2,7 @@
 
 > Install, run, configure, and troubleshoot the AprilCam daemon — the single process that owns every camera and does all vision.
 
-<!-- meta: {"order":5,"tags":["daemon","cli","config","mdns","systemd","hotplug","ops"],"updated":"2026-11-01"} -->
+<!-- meta: {"order":5,"tags":["daemon","cli","config","mdns","systemd","hotplug","ops"],"updated":"2026-11-02"} -->
 
 # Operating the AprilCam Daemon
 
@@ -111,7 +111,37 @@ aprilcam -d vidar.local camera list      # a specific remote daemon
 aprilcam -d vidar.local camera image 3 -o frame.jpg
 aprilcam daemon list                     # every daemon on the LAN
 aprilcam camera list --all               # fan a read-only command out to all of them
+aprilcam camera image donald-4 -o f.jpg  # camera 4 on the daemon named donald, no -d
 ```
+
+Each `--all` block is labelled with the daemon's short host name
+(`gala (local):`, `buzzkill:`, `donald:`), and each row ends with the
+camera's copyable address, `address=donald-4`. The root `-v` adds the
+daemon's address to the label (`donald (192.168.4.60:5280):`); `-vv` and
+`-vvv` set logging to INFO and DEBUG. `-v` is also accepted after the
+subcommand.
+
+### Camera addressing
+
+Anywhere a command or MCP tool takes a camera, it can be named three ways:
+
+- **slug**: `brio-501`;
+- **persistent number**: `4` (the `[N]` column of `camera list`);
+- **`HOST-N`**: `donald-4`, camera 4 on the daemon named `donald`. `N` is
+  the persistent number, not the row position; the host name is matched
+  case-insensitively, with `.local` and any domain suffix ignored.
+
+For an argument shaped like `X-123`, the target daemon (`-d`, else
+`APRILCAM_DAEMON_HOST`, else local) is asked first whether it has a camera
+with exactly that slug or number, so a daemon named `brio` never shadows the
+camera `brio-501`. Otherwise `X` is matched against the names of discovered
+daemons, then tried as a host to connect to directly. An unknown host is an
+error that lists the daemons found.
+
+`HOST-N` overrides `APRILCAM_DAEMON_HOST`, but an explicit `-d` naming a
+different daemon is an error (`aprilcam -d buzzkill camera image donald-4`
+fails; drop one of them). `camera intrinsics` with several cameras requires
+them all on one daemon, and `--all` does not resolve `HOST-N`.
 
 `daemon list` and `--all` merge a local lock-probe (instant, no network) with
 a bounded ~2 s mDNS browse; an unreachable daemon is listed and flagged, never
@@ -225,6 +255,9 @@ in sysfs, never from the V4L2 card name or the `/dev/videoN` number (see
 [2]  arducam-ov9281-usb-camera  present  usable    playfield=main-playfield  calibrated (pose, full)  flatfield=present  lens=measured
 [4]  arducam-ov9782-usb-camera  absent   unusable  playfield=main-playfield  calibrated (pose, full)  flatfield=present  lens=measured
 ```
+
+Rows for unusable cameras are hidden unless you pass `-v`; a trailing
+`(N unusable cameras hidden; -v to show)` says how many.
 
 The presence word is `present`, `absent` (unplugged), or `closed` (plugged in
 but released by the daemon, see below). Other flags include `stale` (the

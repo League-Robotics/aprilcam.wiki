@@ -2,7 +2,7 @@
 
 > How an AI agent drives AprilCam over the Model Context Protocol — running the server, the golden path, the full tool catalog, and error behavior.
 
-<!-- meta: {"order":3,"tags":["mcp","agent","tools"],"updated":"2026-11-01"} -->
+<!-- meta: {"order":3,"tags":["mcp","agent","tools"],"updated":"2026-11-02"} -->
 
 # Using the AprilCam MCP Server
 
@@ -45,6 +45,13 @@ the call's own optional `daemon` parameter (a hostname, or `host:port` for
 a non-default port; the default TCP port is 5280), then the `-d HOST` the
 server was started with or the `APRILCAM_DAEMON_HOST` environment variable,
 then the local daemon's Unix socket.
+
+A `camera` argument may also be host-qualified, `HOST-N` (e.g.
+`donald-4`, as a fan-out `camera list --all` shows it): that picks the
+daemon by itself, so no `daemon` parameter is needed. It overrides the
+server's `-d` default, but a per-call `daemon` naming a different host is an
+error. The rules are the CLI's; see
+[Camera addressing](https://github.com/League-Robotics/aprilcam/wiki/daemon#camera-addressing).
 
 Connections are cached per target and dropped only when a call actually
 fails — so a daemon restart mid-session costs exactly one failed tool call:

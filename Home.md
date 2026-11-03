@@ -4,6 +4,8 @@
 
 <!-- subsystem: {"org":"League-Robotics","title":"AprilCam v2","blurb":"Rebuilt MCP server and gRPC daemon for AprilTag/ArUco perception on robotics playfields \u2014 one daemon owns the cameras and all vision; agents and robot control loops read tag positions, orientation, velocity, and homography through thin clients.","order":100} -->
 
+> 🔒 **Internal:** which garage machines run AprilCam, their cameras and how to reach them → [robot-garage.home/aprilcam](http://robot-garage.home/aprilcam) (League network only)
+
 - [Daemon Wire Protocol](https://github.com/League-Robotics/aprilcam/wiki/daemon-interface) — The gRPC control service and length-prefixed protobuf stream sockets the aprilcam v2 daemon exposes — the wire-level contract beneath the Python client.
 - [Operating the Daemon](https://github.com/League-Robotics/aprilcam/wiki/daemon) — Install, run, configure, and troubleshoot the AprilCam daemon — the single process that owns every camera and does all vision.
 - [AprilCam v2 Docs](https://github.com/League-Robotics/aprilcam/wiki/index) — Navigation map for the AprilCam v2 subsystem — daemon, MCP server, robot client library, and the wire protocol.
