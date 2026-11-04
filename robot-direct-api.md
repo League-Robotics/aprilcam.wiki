@@ -2,7 +2,7 @@
 
 > The Python client library for robot control loops — discover and connect to the daemon, read tag positions at loop rate, subscribe to streams, and draw shared annotations.
 
-<!-- meta: {"order":4,"tags":["api","grpc","robot","python","client"],"updated":"2026-11-01"} -->
+<!-- meta: {"order":4,"tags":["api","grpc","robot","python","client"],"updated":"2026-11-04"} -->
 
 # AprilCam Robot Direct API
 
@@ -185,7 +185,7 @@ Registrations **persist**: the daemon writes them to
 guarantees the values you expect; a tag moved to a different robot needs
 `unregister_tag` (or a new `register_tag`), not a restart. The parallax
 correction (`mount_z`) additionally needs the observing camera's own
-position — from a fresh pose calibration (`aprilcam camera calibrate` with
+position — from a fresh pose calibration (`aprilcam playfield calibrate` with
 a measured lens and sized markers) or `aprilcam camera locate`; until then
 `register_tag` returns a warning and `list_tag_parameters` reports
 `mount_z_applied=False`. Shell equivalent:

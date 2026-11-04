@@ -2,7 +2,7 @@
 
 > Install, run, configure, and troubleshoot the AprilCam daemon — the single process that owns every camera and does all vision.
 
-<!-- meta: {"order":5,"tags":["daemon","cli","config","mdns","systemd","hotplug","ops"],"updated":"2026-11-02"} -->
+<!-- meta: {"order":5,"tags":["daemon","cli","config","mdns","systemd","hotplug","ops"],"updated":"2026-11-04"} -->
 
 # Operating the AprilCam Daemon
 
@@ -262,7 +262,7 @@ Rows for unusable cameras are hidden unless you pass `-v`; a trailing
 The presence word is `present`, `absent` (unplugged), or `closed` (plugged in
 but released by the daemon, see below). Other flags include `stale` (the
 calibration may be out of date), `dark`, `flatfield-stale`, and
-`lens-pending` (a new lens model is installed; run `camera calibrate` to
+`lens-pending` (a new lens model is installed; run `playfield calibrate` to
 apply it).
 
 The daemon enumerates actively once at startup and then **watches for
@@ -413,7 +413,14 @@ Once the TCP port is bound, the daemon registers `aprilcam-<hostname>` under
 The advertised address is the host's primary *routable* IPv4 (found via a UDP
 route probe — deliberately not `gethostname()` resolution, which on Ubuntu
 often maps to the useless loopback alias `127.0.1.1`); a dual-homed host
-advertises only its default-route address. Advertising is never
+advertises only its default-route address. It never advertises a loopback
+address: if the daemon starts before the network is up (a Wi-Fi-only host at
+boot), it defers the advertisement and retries every 5 s, registers once a
+routable address appears, and re-registers if the address changes. Each
+registration is logged as `mdns: advertising aprilcam-<host>… at <ip>:<port>`.
+Clients, for their part, skip any discovered record that carries only a
+loopback address, since dialing it would reach their own local daemon.
+Advertising is never
 load-bearing: any mDNS failure (including UDP 5353 being held by another
 process) is logged at WARNING and the daemon runs on; clients can always reach
 it explicitly with `-d HOST`. The advertisement is withdrawn during shutdown,

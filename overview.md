@@ -2,7 +2,7 @@
 
 > What AprilCam v2 is, how the daemon / MCP server / client library / viewer fit together, the install tiers, and where to start.
 
-<!-- meta: {"order":2,"tags":["overview","architecture","install"],"updated":"2026-11-01"} -->
+<!-- meta: {"order":2,"tags":["overview","architecture","install"],"updated":"2026-11-04"} -->
 
 # AprilCam
 
@@ -79,6 +79,7 @@ aprilcam camera view 3                # live raw-video window
 aprilcam camera tags 3 --follow       # stream detected tags until Ctrl-C
 aprilcam camera close 3               # release the device; reopens on next use
 aprilcam playfield view               # live deskewed, calibrated window
+aprilcam playfield calibrate angst-4  # solve camera 4 on host angst against its playfield
 aprilcam playfield where main-playfield "the blue dot"   # surveyed-feature lookup
 aprilcam tags generate 1-10 -o tags.pdf   # printable AprilTag sheet (-A for ArUco, --png for PNGs)
 aprilcam guide                        # print the packaged agent guide ('robot' for the other)
@@ -88,12 +89,17 @@ aprilcam mcp                          # run the MCP stdio server
 Cameras are addressed by **slug or persistent number** — a stable identity
 the daemon maintains across replugs, not the volatile OS device index. The
 `camera` tree also holds `intrinsics` (alias `lens`: measure a camera's lens
-with a printed ChArUco board), `calibrate` (field calibration: solve the
-camera's pose from the playfield's corner markers and map pixels to world
-cm), `flatfield` (a per-camera gain map that evens out uneven lighting),
+with a printed ChArUco board), `flatfield` (a per-camera gain map that
+evens out uneven lighting),
 and `locate` (solve a camera's ground nadir and optical height from surveyed
 reference tags); `tags mount` registers a robot tag's mount geometry so
-reports become the robot's position rather than the raw tag's.
+reports become the robot's position rather than the raw tag's. Field
+calibration lives in the `playfield` tree: `playfield calibrate [CAMERA]`
+solves the camera's pose from the playfield's markers and maps pixels to
+world cm. CAMERA may be omitted when exactly one camera is linked to a
+playfield (`camera calibrate` is the deprecated old name). Any camera
+argument may also be a host-qualified `HOST-N` such as `angst-4`, which
+reaches that host's daemon from anywhere.
 `aprilcam guide` prints the same agent/robot usage guides the daemon serves
 over RPC, and works with no daemon running at all.
 
